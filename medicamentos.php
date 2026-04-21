@@ -46,6 +46,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canEdit) {
         } else {
             $conn->begin_transaction();
             try {
+                $depositRes = $conn->query("SELECT id, name FROM deposits WHERE status = 'activo' ORDER BY id ASC LIMIT 1");
+                $defaultDeposit = $depositRes ? $depositRes->fetch_assoc() : null;
+                if (!$defaultDeposit) {
+                    throw new RuntimeException('No hay depositos activos. Crea uno primero.');
+                }
+                $depositId = (int) $defaultDeposit['id'];
+
                 $lockStmt = $conn->prepare('SELECT stock FROM medicines WHERE id = ? FOR UPDATE');
                 $lockStmt->bind_param('i', $medicineId);
                 $lockStmt->execute();
@@ -60,13 +67,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canEdit) {
                     throw new RuntimeException('No hay stock suficiente para la salida.');
                 }
 
+                $depStmt = $conn->prepare('SELECT stock FROM medicine_deposit_stock WHERE medicine_id = ? AND deposit_id = ? FOR UPDATE');
+                $depStmt->bind_param('ii', $medicineId, $depositId);
+                $depStmt->execute();
+                $depRow = $depStmt->get_result()->fetch_assoc();
+                $previousBalance = (int) ($depRow['stock'] ?? 0);
+                $currentBalance = $type === 'entrada' ? $previousBalance + $quantity : $previousBalance - $quantity;
+                if ($currentBalance < 0) {
+                    throw new RuntimeException('Saldo insuficiente en el deposito por defecto.');
+                }
+
                 $updateStmt = $conn->prepare('UPDATE medicines SET stock = ? WHERE id = ?');
                 $updateStmt->bind_param('ii', $newStock, $medicineId);
                 $updateStmt->execute();
 
+                $updDep = $conn->prepare('INSERT INTO medicine_deposit_stock (medicine_id, deposit_id, stock) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE stock = VALUES(stock)');
+                $updDep->bind_param('iii', $medicineId, $depositId, $currentBalance);
+                $updDep->execute();
+
                 $userId = (int) $_SESSION['user_id'];
-                $insertMove = $conn->prepare('INSERT INTO kardex (medicine_id, movement_type, quantity, previous_stock, current_stock, detail, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)');
-                $insertMove->bind_param('isiiisi', $medicineId, $type, $quantity, $currentStock, $newStock, $detail, $userId);
+                $fullDetail = $detail !== '' ? $detail : ('Movimiento rapido en ' . $defaultDeposit['name']);
+                $insertMove = $conn->prepare('INSERT INTO kardex (medicine_id, deposit_id, movement_type, quantity, previous_stock, previous_balance, current_stock, current_balance, detail, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+                $insertMove->bind_param('iisiiiiisi', $medicineId, $depositId, $type, $quantity, $currentStock, $previousBalance, $newStock, $currentBalance, $fullDetail, $userId);
                 $insertMove->execute();
 
                 $conn->commit();
@@ -163,7 +185,7 @@ require __DIR__ . '/includes/layout.php';
     </article>
 
     <article class="card">
-        <h2>Movimiento de stock</h2>
+        <h2>Movimiento rapido (deposito por defecto)</h2>
         <form method="post">
             <input type="hidden" name="action" value="stock_move">
             <label>Medicamento</label>

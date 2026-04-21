@@ -9,6 +9,7 @@ $totalStock = (int) ($conn->query('SELECT COALESCE(SUM(stock),0) as total FROM m
 $lowStock = (int) ($conn->query('SELECT COUNT(*) as total FROM medicines WHERE stock <= min_stock')->fetch_assoc()['total'] ?? 0);
 $totalHospitals = (int) ($conn->query("SELECT COUNT(*) as total FROM hospitals WHERE status = 'activo'")->fetch_assoc()['total'] ?? 0);
 $totalOrders = (int) ($conn->query("SELECT COUNT(*) as total FROM medicine_orders WHERE status = 'entregado'")->fetch_assoc()['total'] ?? 0);
+$totalDeposits = (int) ($conn->query("SELECT COUNT(*) as total FROM deposits WHERE status = 'activo'")->fetch_assoc()['total'] ?? 0);
 
 $pageTitle = 'Panel principal';
 require __DIR__ . '/includes/layout.php';
@@ -34,12 +35,18 @@ require __DIR__ . '/includes/layout.php';
         <h2>Pedidos entregados</h2>
         <p><?= $totalOrders ?></p>
     </article>
+    <article class="card stat">
+        <h2>Depositos activos</h2>
+        <p><?= $totalDeposits ?></p>
+    </article>
 </section>
 
 <section class="card">
     <h2>Accesos rapidos</h2>
     <div class="actions">
         <a class="btn" href="medicamentos.php">Gestionar medicamentos</a>
+        <a class="btn" href="inventario.php">Gestionar inventario</a>
+        <a class="btn" href="depositos.php">Gestionar depositos</a>
         <a class="btn" href="hospitales.php">Gestionar hospitales</a>
         <a class="btn" href="pedidos.php">Registrar pedidos</a>
         <a class="btn" href="kardex.php">Ver Kardex</a>

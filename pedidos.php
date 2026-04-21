@@ -11,6 +11,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
     if ($action === 'create_order') {
         $hospitalId = (int) ($_POST['hospital_id'] ?? 0);
+        $depositId = (int) ($_POST['deposit_id'] ?? 0);
         $notes = trim($_POST['notes'] ?? '');
         $medicineIds = $_POST['medicine_id'] ?? [];
         $quantities = $_POST['quantity'] ?? [];
@@ -30,7 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        if ($hospitalId <= 0 || count($items) === 0) {
+        if ($hospitalId <= 0 || $depositId <= 0 || count($items) === 0) {
             $error = 'Completa los datos del pedido.';
         } else {
             $conn->begin_transaction();
@@ -43,11 +44,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new RuntimeException('Hospital/centro no disponible.');
                 }
 
+                $depStmt = $conn->prepare("SELECT id, name FROM deposits WHERE id = ? AND status = 'activo'");
+                $depStmt->bind_param('i', $depositId);
+                $depStmt->execute();
+                $deposit = $depStmt->get_result()->fetch_assoc();
+                if (!$deposit) {
+                    throw new RuntimeException('Deposito no disponible.');
+                }
+
                 $requester = (int) $_SESSION['user_id'];
                 $itemCount = count($items);
                 $totalQuantity = array_sum($items);
-                $oStmt = $conn->prepare('INSERT INTO medicine_orders (hospital_id, notes, status, total_items, total_quantity, requested_by) VALUES (?, ?, "entregado", ?, ?, ?)');
-                $oStmt->bind_param('isiii', $hospitalId, $notes, $itemCount, $totalQuantity, $requester);
+                $oStmt = $conn->prepare('INSERT INTO medicine_orders (hospital_id, deposit_id, notes, status, total_items, total_quantity, requested_by) VALUES (?, ?, ?, "entregado", ?, ?, ?)');
+                $oStmt->bind_param('iisiii', $hospitalId, $depositId, $notes, $itemCount, $totalQuantity, $requester);
                 $oStmt->execute();
                 $orderId = (int) $conn->insert_id;
 
@@ -66,6 +75,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         throw new RuntimeException('Stock insuficiente para: ' . $medicine['name']);
                     }
 
+                    $sStmt = $conn->prepare('SELECT stock FROM medicine_deposit_stock WHERE medicine_id = ? AND deposit_id = ? FOR UPDATE');
+                    $sStmt->bind_param('ii', $medicineId, $depositId);
+                    $sStmt->execute();
+                    $sRow = $sStmt->get_result()->fetch_assoc();
+                    $previousBalance = (int) ($sRow['stock'] ?? 0);
+                    $currentBalance = $previousBalance - $quantity;
+                    if ($currentBalance < 0) {
+                        throw new RuntimeException('Saldo insuficiente en deposito para: ' . $medicine['name']);
+                    }
+
                     $itemStmt = $conn->prepare('INSERT INTO medicine_order_items (order_id, medicine_id, quantity) VALUES (?, ?, ?)');
                     $itemStmt->bind_param('iii', $orderId, $medicineId, $quantity);
                     $itemStmt->execute();
@@ -74,9 +93,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $uStmt->bind_param('ii', $newStock, $medicineId);
                     $uStmt->execute();
 
-                    $detail = 'Pedido #' . $orderId . ' para ' . $hospital['name'] . '. ' . $notes;
-                    $kStmt = $conn->prepare('INSERT INTO kardex (medicine_id, movement_type, quantity, previous_stock, current_stock, detail, created_by) VALUES (?, "salida", ?, ?, ?, ?, ?)');
-                    $kStmt->bind_param('iiiisi', $medicineId, $quantity, $currentStock, $newStock, $detail, $requester);
+                    $updDep = $conn->prepare('INSERT INTO medicine_deposit_stock (medicine_id, deposit_id, stock) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE stock = VALUES(stock)');
+                    $updDep->bind_param('iii', $medicineId, $depositId, $currentBalance);
+                    $updDep->execute();
+
+                    $detail = 'Pedido #' . $orderId . ' para ' . $hospital['name'] . ' desde ' . $deposit['name'] . '. ' . $notes;
+                    $kStmt = $conn->prepare('INSERT INTO kardex (medicine_id, deposit_id, movement_type, quantity, previous_stock, previous_balance, current_stock, current_balance, detail, created_by) VALUES (?, ?, "salida", ?, ?, ?, ?, ?, ?, ?)');
+                    $kStmt->bind_param('iiiiiiisi', $medicineId, $depositId, $quantity, $currentStock, $previousBalance, $newStock, $currentBalance, $detail, $requester);
                     $kStmt->execute();
                 }
 
@@ -96,7 +119,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $conn->begin_transaction();
             try {
-                $oStmt = $conn->prepare('SELECT o.id, o.status, o.hospital_id, h.name AS hospital_name FROM medicine_orders o INNER JOIN hospitals h ON h.id = o.hospital_id WHERE o.id = ? FOR UPDATE');
+                $oStmt = $conn->prepare('SELECT o.id, o.status, o.hospital_id, o.deposit_id, h.name AS hospital_name, d.name AS deposit_name FROM medicine_orders o INNER JOIN hospitals h ON h.id = o.hospital_id LEFT JOIN deposits d ON d.id = o.deposit_id WHERE o.id = ? FOR UPDATE');
                 $oStmt->bind_param('i', $orderId);
                 $oStmt->execute();
                 $order = $oStmt->get_result()->fetch_assoc();
@@ -117,6 +140,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $requester = (int) $_SESSION['user_id'];
+                $orderDepositId = (int) ($order['deposit_id'] ?? 0);
                 while ($item = $itemsResult->fetch_assoc()) {
                     $medicineId = (int) $item['medicine_id'];
                     $quantity = (int) $item['quantity'];
@@ -132,13 +156,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $currentStock = (int) $stockRow['stock'];
                     $newStock = $currentStock + $quantity;
 
+                    $depCurrent = 0;
+                    if ($orderDepositId > 0) {
+                        $depLock = $conn->prepare('SELECT stock FROM medicine_deposit_stock WHERE medicine_id = ? AND deposit_id = ? FOR UPDATE');
+                        $depLock->bind_param('ii', $medicineId, $orderDepositId);
+                        $depLock->execute();
+                        $depRow = $depLock->get_result()->fetch_assoc();
+                        $depCurrent = (int) ($depRow['stock'] ?? 0);
+                    }
+                    $depNew = $depCurrent + $quantity;
+
                     $uStmt = $conn->prepare('UPDATE medicines SET stock = ? WHERE id = ?');
                     $uStmt->bind_param('ii', $newStock, $medicineId);
                     $uStmt->execute();
 
-                    $detail = 'Reversa por anulacion del pedido #' . $orderId . ' para ' . $order['hospital_name'];
-                    $kStmt = $conn->prepare('INSERT INTO kardex (medicine_id, movement_type, quantity, previous_stock, current_stock, detail, created_by) VALUES (?, "entrada", ?, ?, ?, ?, ?)');
-                    $kStmt->bind_param('iiiisi', $medicineId, $quantity, $currentStock, $newStock, $detail, $requester);
+                    if ($orderDepositId > 0) {
+                        $updDep = $conn->prepare('INSERT INTO medicine_deposit_stock (medicine_id, deposit_id, stock) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE stock = VALUES(stock)');
+                        $updDep->bind_param('iii', $medicineId, $orderDepositId, $depNew);
+                        $updDep->execute();
+                    }
+
+                    $detail = 'Reversa por anulacion del pedido #' . $orderId . ' para ' . $order['hospital_name'] . ' al deposito ' . ($order['deposit_name'] ?? 'N/A');
+                    $kStmt = $conn->prepare('INSERT INTO kardex (medicine_id, deposit_id, movement_type, quantity, previous_stock, previous_balance, current_stock, current_balance, detail, created_by) VALUES (?, ?, "entrada", ?, ?, ?, ?, ?, ?, ?)');
+                    $kStmt->bind_param('iiiiiiisi', $medicineId, $orderDepositId, $quantity, $currentStock, $depCurrent, $newStock, $depNew, $detail, $requester);
                     $kStmt->execute();
                 }
 
@@ -160,9 +200,10 @@ $searchHospital = trim($_GET['hospital'] ?? '');
 
 if ($searchHospital !== '') {
     $stmtOrders = $conn->prepare(
-        'SELECT o.id, o.total_items, o.total_quantity, o.notes, o.status, o.created_at, h.name AS hospital_name, h.type AS hospital_type, u.full_name
+        'SELECT o.id, o.total_items, o.total_quantity, o.notes, o.status, o.created_at, h.name AS hospital_name, h.type AS hospital_type, d.name AS deposit_name, u.full_name
          FROM medicine_orders o
          INNER JOIN hospitals h ON h.id = o.hospital_id
+         LEFT JOIN deposits d ON d.id = o.deposit_id
          INNER JOIN users u ON u.id = o.requested_by
          WHERE h.name LIKE ?
          ORDER BY o.created_at DESC'
@@ -173,9 +214,10 @@ if ($searchHospital !== '') {
     $orders = $stmtOrders->get_result();
 } else {
     $orders = $conn->query(
-        'SELECT o.id, o.total_items, o.total_quantity, o.notes, o.status, o.created_at, h.name AS hospital_name, h.type AS hospital_type, u.full_name
+        'SELECT o.id, o.total_items, o.total_quantity, o.notes, o.status, o.created_at, h.name AS hospital_name, h.type AS hospital_type, d.name AS deposit_name, u.full_name
          FROM medicine_orders o
          INNER JOIN hospitals h ON h.id = o.hospital_id
+         LEFT JOIN deposits d ON d.id = o.deposit_id
          INNER JOIN users u ON u.id = o.requested_by
          ORDER BY o.created_at DESC
          LIMIT 200'
@@ -184,6 +226,7 @@ if ($searchHospital !== '') {
 
 $hospitals = $conn->query("SELECT id, name, type FROM hospitals WHERE status = 'activo' ORDER BY name ASC");
 $medicines = $conn->query('SELECT id, name, stock FROM medicines ORDER BY name ASC');
+$deposits = $conn->query("SELECT id, name FROM deposits WHERE status = 'activo' ORDER BY name ASC");
 
 $pageTitle = 'Pedidos a hospitales/centros';
 require __DIR__ . '/includes/layout.php';
@@ -200,6 +243,14 @@ require __DIR__ . '/includes/layout.php';
                 <option value="">Selecciona</option>
                 <?php while ($h = $hospitals->fetch_assoc()): ?>
                     <option value="<?= (int) $h['id'] ?>"><?= htmlspecialchars($h['name']) ?> (<?= htmlspecialchars($h['type']) ?>)</option>
+                <?php endwhile; ?>
+            </select>
+
+            <label>Deposito origen</label>
+            <select name="deposit_id" required>
+                <option value="">Selecciona</option>
+                <?php while ($d = $deposits->fetch_assoc()): ?>
+                    <option value="<?= (int) $d['id'] ?>"><?= htmlspecialchars($d['name']) ?></option>
                 <?php endwhile; ?>
             </select>
 
@@ -245,6 +296,7 @@ require __DIR__ . '/includes/layout.php';
                 <th>ID</th>
                 <th>Fecha</th>
                 <th>Destino</th>
+                <th>Deposito</th>
                 <th>Items</th>
                 <th>Total unidades</th>
                 <th>Estado</th>
@@ -259,6 +311,7 @@ require __DIR__ . '/includes/layout.php';
                     <td>#<?= (int) $o['id'] ?></td>
                     <td><?= htmlspecialchars($o['created_at']) ?></td>
                     <td><?= htmlspecialchars($o['hospital_name']) ?> (<?= htmlspecialchars($o['hospital_type']) ?>)</td>
+                    <td><?= htmlspecialchars($o['deposit_name'] ?: '-') ?></td>
                     <td><?= (int) $o['total_items'] ?></td>
                     <td><?= (int) $o['total_quantity'] ?></td>
                     <td><?= htmlspecialchars($o['status']) ?></td>

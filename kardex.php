@@ -10,9 +10,10 @@ $medicines = $conn->query('SELECT id, name FROM medicines ORDER BY name ASC');
 
 if ($medicineId > 0) {
     $stmt = $conn->prepare(
-        'SELECT k.created_at, m.name AS medicine_name, k.movement_type, k.quantity, k.previous_stock, k.current_stock, k.detail, u.full_name
+        'SELECT k.created_at, m.name AS medicine_name, d.name AS deposit_name, k.movement_type, k.quantity, k.previous_stock, k.previous_balance, k.current_stock, k.current_balance, k.detail, u.full_name
          FROM kardex k
          INNER JOIN medicines m ON m.id = k.medicine_id
+         LEFT JOIN deposits d ON d.id = k.deposit_id
          INNER JOIN users u ON u.id = k.created_by
          WHERE k.medicine_id = ?
          ORDER BY k.created_at DESC'
@@ -22,9 +23,10 @@ if ($medicineId > 0) {
     $movements = $stmt->get_result();
 } else {
     $movements = $conn->query(
-        'SELECT k.created_at, m.name AS medicine_name, k.movement_type, k.quantity, k.previous_stock, k.current_stock, k.detail, u.full_name
+        'SELECT k.created_at, m.name AS medicine_name, d.name AS deposit_name, k.movement_type, k.quantity, k.previous_stock, k.previous_balance, k.current_stock, k.current_balance, k.detail, u.full_name
          FROM kardex k
          INNER JOIN medicines m ON m.id = k.medicine_id
+         LEFT JOIN deposits d ON d.id = k.deposit_id
          INNER JOIN users u ON u.id = k.created_by
          ORDER BY k.created_at DESC
          LIMIT 200'
@@ -57,7 +59,10 @@ require __DIR__ . '/includes/layout.php';
             <th>Tipo</th>
             <th>Cantidad</th>
             <th>Stock previo</th>
+            <th>Saldo dep. previo</th>
             <th>Stock actual</th>
+            <th>Saldo dep. actual</th>
+            <th>Deposito</th>
             <th>Detalle</th>
             <th>Usuario</th>
         </tr>
@@ -70,7 +75,10 @@ require __DIR__ . '/includes/layout.php';
                 <td><span class="tag <?= $row['movement_type'] === 'entrada' ? 'in' : 'out' ?>"><?= htmlspecialchars($row['movement_type']) ?></span></td>
                 <td><?= (int) $row['quantity'] ?></td>
                 <td><?= (int) $row['previous_stock'] ?></td>
+                <td><?= (int) $row['previous_balance'] ?></td>
                 <td><?= (int) $row['current_stock'] ?></td>
+                <td><?= (int) $row['current_balance'] ?></td>
+                <td><?= htmlspecialchars($row['deposit_name'] ?: '-') ?></td>
                 <td><?= htmlspecialchars($row['detail'] ?: '-') ?></td>
                 <td><?= htmlspecialchars($row['full_name']) ?></td>
             </tr>

@@ -25,6 +25,8 @@ require_once __DIR__ . '/auth.php';
 <nav class="nav">
     <a href="dashboard.php">Inicio</a>
     <a href="medicamentos.php">Medicamentos</a>
+    <a href="inventario.php">Inventario</a>
+    <a href="depositos.php">Depositos</a>
     <a href="hospitales.php">Hospitales</a>
     <a href="pedidos.php">Pedidos</a>
     <a href="kardex.php">Kardex</a>

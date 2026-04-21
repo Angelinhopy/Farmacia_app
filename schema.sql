@@ -20,18 +20,39 @@ CREATE TABLE IF NOT EXISTS medicines (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS deposits (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(120) NOT NULL UNIQUE,
+    status ENUM('activo', 'inactivo') NOT NULL DEFAULT 'activo',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS kardex (
     id INT AUTO_INCREMENT PRIMARY KEY,
     medicine_id INT NOT NULL,
+    deposit_id INT NULL,
     movement_type ENUM('entrada', 'salida') NOT NULL,
     quantity INT NOT NULL,
     previous_stock INT NOT NULL,
+    previous_balance INT NOT NULL DEFAULT 0,
     current_stock INT NOT NULL,
+    current_balance INT NOT NULL DEFAULT 0,
     detail VARCHAR(255) NULL,
     created_by INT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (medicine_id) REFERENCES medicines(id),
+    FOREIGN KEY (deposit_id) REFERENCES deposits(id),
     FOREIGN KEY (created_by) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS medicine_deposit_stock (
+    medicine_id INT NOT NULL,
+    deposit_id INT NOT NULL,
+    stock INT NOT NULL DEFAULT 0,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (medicine_id, deposit_id),
+    FOREIGN KEY (medicine_id) REFERENCES medicines(id),
+    FOREIGN KEY (deposit_id) REFERENCES deposits(id)
 );
 
 CREATE TABLE IF NOT EXISTS hospitals (
@@ -47,6 +68,7 @@ CREATE TABLE IF NOT EXISTS hospitals (
 CREATE TABLE IF NOT EXISTS medicine_orders (
     id INT AUTO_INCREMENT PRIMARY KEY,
     hospital_id INT NOT NULL,
+    deposit_id INT NULL,
     notes VARCHAR(255) NULL,
     status ENUM('entregado', 'anulado') NOT NULL DEFAULT 'entregado',
     total_items INT NOT NULL DEFAULT 0,
@@ -54,6 +76,7 @@ CREATE TABLE IF NOT EXISTS medicine_orders (
     requested_by INT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (hospital_id) REFERENCES hospitals(id),
+    FOREIGN KEY (deposit_id) REFERENCES deposits(id),
     FOREIGN KEY (requested_by) REFERENCES users(id)
 );
 
