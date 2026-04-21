@@ -15,6 +15,43 @@ if ($conn->connect_error) {
 $conn->set_charset('utf8mb4');
 
 // Ajustes de esquema para inventario por depositos y kardex extendido.
+$checkProductType = $conn->query("SHOW COLUMNS FROM medicines LIKE 'product_type'");
+if ($checkProductType && $checkProductType->num_rows === 0) {
+    $conn->query("ALTER TABLE medicines ADD COLUMN product_type ENUM('medicamento', 'insumo') NOT NULL DEFAULT 'medicamento' AFTER id");
+}
+
+$conn->query(
+    "CREATE TABLE IF NOT EXISTS product_presentations (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(80) NOT NULL UNIQUE,
+        status ENUM('activo', 'inactivo') NOT NULL DEFAULT 'activo',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )"
+);
+
+$defaultPresentations = [
+    'tableta',
+    'capsula',
+    'jarabe',
+    'inyectable',
+    'ampolla',
+    'frasco',
+    'crema',
+    'unguento',
+    'solucion',
+    'sobre',
+    'caja',
+    'par',
+    'unidad',
+];
+foreach ($defaultPresentations as $presentationName) {
+    $stmtPresentation = $conn->prepare('INSERT IGNORE INTO product_presentations (name, status) VALUES (?, "activo")');
+    if ($stmtPresentation) {
+        $stmtPresentation->bind_param('s', $presentationName);
+        $stmtPresentation->execute();
+    }
+}
+
 $conn->query(
     "CREATE TABLE IF NOT EXISTS deposits (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -33,6 +70,36 @@ $conn->query(
         PRIMARY KEY (medicine_id, deposit_id),
         FOREIGN KEY (medicine_id) REFERENCES medicines(id),
         FOREIGN KEY (deposit_id) REFERENCES deposits(id)
+    )"
+);
+
+$conn->query(
+    "CREATE TABLE IF NOT EXISTS suppliers (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(150) NOT NULL UNIQUE,
+        phone VARCHAR(30) NULL,
+        status ENUM('activo', 'inactivo') NOT NULL DEFAULT 'activo',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )"
+);
+
+$conn->query(
+    "CREATE TABLE IF NOT EXISTS product_receptions (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        medicine_id INT NOT NULL,
+        deposit_id INT NOT NULL,
+        source_type ENUM('proveedor', 'establecimiento') NOT NULL,
+        supplier_id INT NULL,
+        hospital_id INT NULL,
+        quantity INT NOT NULL,
+        notes VARCHAR(255) NULL,
+        received_by INT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (medicine_id) REFERENCES medicines(id),
+        FOREIGN KEY (deposit_id) REFERENCES deposits(id),
+        FOREIGN KEY (supplier_id) REFERENCES suppliers(id),
+        FOREIGN KEY (hospital_id) REFERENCES hospitals(id),
+        FOREIGN KEY (received_by) REFERENCES users(id)
     )"
 );
 

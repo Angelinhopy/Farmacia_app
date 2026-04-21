@@ -16,7 +16,7 @@ require __DIR__ . '/includes/layout.php';
 ?>
 <section class="grid-3">
     <article class="card stat">
-        <h2>Medicamentos</h2>
+        <h2>Productos</h2>
         <p><?= $totalMeds ?></p>
     </article>
     <article class="card stat">
@@ -44,7 +44,8 @@ require __DIR__ . '/includes/layout.php';
 <section class="card">
     <h2>Accesos rapidos</h2>
     <div class="actions">
-        <a class="btn" href="medicamentos.php">Gestionar medicamentos</a>
+        <a class="btn" href="medicamentos.php">Gestionar productos</a>
+        <a class="btn" href="recepciones.php">Registrar recepciones</a>
         <a class="btn" href="inventario.php">Gestionar inventario</a>
         <a class="btn" href="depositos.php">Gestionar depositos</a>
         <a class="btn" href="hospitales.php">Gestionar hospitales</a>

@@ -12,11 +12,19 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE TABLE IF NOT EXISTS medicines (
     id INT AUTO_INCREMENT PRIMARY KEY,
+    product_type ENUM('medicamento', 'insumo') NOT NULL DEFAULT 'medicamento',
     name VARCHAR(120) NOT NULL,
     presentation VARCHAR(120) NOT NULL,
     unit VARCHAR(50) NOT NULL,
     stock INT NOT NULL DEFAULT 0,
     min_stock INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS product_presentations (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(80) NOT NULL UNIQUE,
+    status ENUM('activo', 'inactivo') NOT NULL DEFAULT 'activo',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -88,4 +96,30 @@ CREATE TABLE IF NOT EXISTS medicine_order_items (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (order_id) REFERENCES medicine_orders(id),
     FOREIGN KEY (medicine_id) REFERENCES medicines(id)
+);
+
+CREATE TABLE IF NOT EXISTS suppliers (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(150) NOT NULL UNIQUE,
+    phone VARCHAR(30) NULL,
+    status ENUM('activo', 'inactivo') NOT NULL DEFAULT 'activo',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS product_receptions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    medicine_id INT NOT NULL,
+    deposit_id INT NOT NULL,
+    source_type ENUM('proveedor', 'establecimiento') NOT NULL,
+    supplier_id INT NULL,
+    hospital_id INT NULL,
+    quantity INT NOT NULL,
+    notes VARCHAR(255) NULL,
+    received_by INT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (medicine_id) REFERENCES medicines(id),
+    FOREIGN KEY (deposit_id) REFERENCES deposits(id),
+    FOREIGN KEY (supplier_id) REFERENCES suppliers(id),
+    FOREIGN KEY (hospital_id) REFERENCES hospitals(id),
+    FOREIGN KEY (received_by) REFERENCES users(id)
 );
